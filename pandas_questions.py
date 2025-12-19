@@ -1,13 +1,3 @@
-"""Plotting referendum results in pandas.
-
-In short, we want to make beautiful map to report results of a referendum. In
-some way, we would like to depict results with something similar to the maps
-that you can find here:
-https://github.com/x-datascience-datacamp/datacamp-assignment-pandas/blob/main/example_map.png
-
-To do that, you will load the data as pandas.DataFrame, merge the info and
-aggregate them by regions and finally plot them on a map using `geopandas`.
-"""
 import pandas as pd
 import geopandas as gpd
 import matplotlib.pyplot as plt
@@ -15,21 +5,33 @@ import matplotlib.pyplot as plt
 
 def load_data():
     """Load data from the CSV files referundum/regions/departments."""
-    referendum = pd.DataFrame({})
-    regions = pd.DataFrame({})
-    departments = pd.DataFrame({})
+    referendum = pd.read_csv('data/referendum.csv', sep=';')
+    regions = pd.read_csv('data/regions.csv')
+    departments = pd.read_csv('data/departments.csv')
 
     return referendum, regions, departments
 
 
 def merge_regions_and_departments(regions, departments):
     """Merge regions and departments in one DataFrame.
-
     The columns in the final DataFrame should be:
     ['code_reg', 'name_reg', 'code_dep', 'name_dep']
     """
+    df = pd.merge(
+        regions,
+        departments,
+        left_on='code',
+        right_on='region_code'
+    )
 
-    return pd.DataFrame({})
+    df = df.rename(columns={
+        'code_x': 'code_reg',
+        'name_x': 'name_reg',
+        'code_y': 'code_dep',
+        'name_y': 'name_dep'
+    })
+
+    return df[['code_reg', 'name_reg', 'code_dep', 'name_dep']]
 
 
 def merge_referendum_and_areas(referendum, regions_and_departments):
@@ -37,12 +39,23 @@ def merge_referendum_and_areas(referendum, regions_and_departments):
 
     You can drop the lines relative to DOM-TOM-COM departments, and the
     french living abroad, which all have a code that contains `Z`.
-
-    DOM-TOM-COM departments are departements that are remote from metropolitan
-    France, like Guadaloupe, Reunion, or Tahiti.
     """
+    referendum['Department code'] = (
+        referendum['Department code'].astype(str).str.zfill(2)
+    )
+    regions_and_departments['code_dep'] = (
+        regions_and_departments['code_dep'].astype(str).str.zfill(2)
+    )
 
-    return pd.DataFrame({})
+    df = pd.merge(
+        referendum,
+        regions_and_departments,
+        left_on='Department code',
+        right_on='code_dep'
+    )
+    # Filter out entries containing 'Z'
+    df = df[~df['code_dep'].str.contains('Z', na=False)]
+    return df
 
 
 def compute_referendum_result_by_regions(referendum_and_areas):
@@ -51,8 +64,15 @@ def compute_referendum_result_by_regions(referendum_and_areas):
     The return DataFrame should be indexed by `code_reg` and have columns:
     ['name_reg', 'Registered', 'Abstentions', 'Null', 'Choice A', 'Choice B']
     """
+    columns_to_sum = [
+        'Registered', 'Abstentions', 'Null', 'Choice A', 'Choice B'
+    ]
+    result = referendum_and_areas.groupby(
+        ['code_reg', 'name_reg']
+    )[columns_to_sum].sum()
+    result = result.reset_index(level='name_reg')
 
-    return pd.DataFrame({})
+    return result
 
 
 def plot_referendum_map(referendum_result_by_regions):
@@ -60,12 +80,35 @@ def plot_referendum_map(referendum_result_by_regions):
 
     * Load the geographic data with geopandas from `regions.geojson`.
     * Merge these info into `referendum_result_by_regions`.
-    * Use the method `GeoDataFrame.plot` to display the result map. The results
-      should display the rate of 'Choice A' over all expressed ballots.
+    * Use the method `GeoDataFrame.plot` to display the result map.
     * Return a gpd.GeoDataFrame with a column 'ratio' containing the results.
     """
+    geo_df = gpd.read_file('data/regions.geojson')
+    merged = geo_df.merge(
+        referendum_result_by_regions,
+        left_on='code',
+        right_index=True
+    )
+    merged['ratio'] = (
+        merged['Choice A'] / (merged['Choice A'] + merged['Choice B'])
+    )
 
-    return gpd.GeoDataFrame({})
+    fig, ax = plt.subplots(1, 1, figsize=(12, 8))
+    merged.plot(
+        column='ratio',
+        ax=ax,
+        legend=True,
+        cmap='coolwarm',
+        legend_kwds={
+            'label': "Rate of Choice A",
+            'orientation': "horizontal"
+        }
+    )
+
+    ax.set_title('Referendum Results: Choice A by Region', fontsize=15)
+    ax.axis('off')
+
+    return merged
 
 
 if __name__ == "__main__":
